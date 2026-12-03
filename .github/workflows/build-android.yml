@@ -30,6 +30,7 @@ jobs:
           flutter-version: '3.50.1'
           channel: stable
           cache: true
+          pub-cache-path: 'D:/pub-cache'
 
       - name: Configure Java for Flutter
         shell: pwsh
