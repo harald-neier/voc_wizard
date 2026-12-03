@@ -45,6 +45,21 @@ jobs:
       - name: Flutter environment
         run: flutter doctor -v
 
+      - name: Restore Android signing keystore
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_BASE64)) {
+            throw "Android signing keystore secret is missing"
+          }
+          $dir = Join-Path $env:USERPROFILE ".android"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          [IO.File]::WriteAllBytes(
+            (Join-Path $dir "debug.keystore"),
+            [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64)
+          )
+
       - name: Build both Android apps
         shell: pwsh
         env:
