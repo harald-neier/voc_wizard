@@ -46,6 +46,8 @@ jobs:
 
       - name: Build both Android apps
         shell: pwsh
+        env:
+          ORG_GRADLE_PROJECT_kotlin.incremental: 'false'
         run: ./build_apps.ps1 -BuildApk
 
       - name: Run Flutter tests
