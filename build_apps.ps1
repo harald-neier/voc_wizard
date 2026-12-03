@@ -1,6 +1,12 @@
-﻿param([switch]$BuildApk)
+﻿param(
+    [switch]$BuildApk,
+    [switch]$BuildIos
+)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($BuildIos -and -not $IsMacOS) {
+    throw "iOS builds require macOS with Xcode."
+}
 function Run-Flutter {
     param([string[]]$flutterArgs)
     & flutter @flutterArgs
@@ -87,9 +93,34 @@ foreach ($role in @('parent','child')) {
   [IO.File]::WriteAllText($plist,$x)
   Remove-Item "$dest/test/widget_test.dart" -ErrorAction SilentlyContinue
   Copy-Item "$root/test/*" "$dest/test" -Force
-  Push-Location $dest
+    Push-Location $dest
   try {
     Run-Flutter -flutterArgs @('pub', 'get')
-    if ($BuildApk) { Run-Flutter -flutterArgs @('build', 'apk', '--release', "--dart-define=APP_ROLE=$role"); Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' "$root/$project.apk" -Force }
-  } finally { Pop-Location }
+
+    if ($BuildApk) {
+      Run-Flutter -flutterArgs @(
+        'build',
+        'apk',
+        '--release',
+        "--dart-define=APP_ROLE=$role"
+      )
+
+      Copy-Item `
+        'build/app/outputs/flutter-apk/app-release.apk' `
+        "$root/$project.apk" -Force
+    }
+
+    if ($BuildIos) {
+      Run-Flutter -flutterArgs @(
+        'build',
+        'ios',
+        '--release',
+        '--no-codesign',
+        "--dart-define=APP_ROLE=$role"
+      )
+    }
+
+  } finally {
+    Pop-Location
+  }
 }
