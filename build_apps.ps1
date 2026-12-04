@@ -71,20 +71,7 @@ foreach ($role in @('parent','child')) {
   if (!(Test-Path $gradle)) { throw 'Aktuelles Flutter mit Kotlin Gradle DSL erforderlich.' }
   $g = Get-Content $gradle -Raw
   $g = $g -replace 'minSdk\s*=\s*flutter.minSdkVersion','minSdk = 23'
-  # ML Kit optional scripts are not used by Voc Wizard (Latin OCR only).
-  $rules = "$dest/android/app/proguard-rules.pro"
-  $existing = if (Test-Path $rules) { [IO.File]::ReadAllText($rules) } else { '' }
-  foreach ($script in @('chinese','devanagari','japanese','korean')) {
-    $rule = "-dontwarn com.google.mlkit.vision.text.$script.**"
-    if (!$existing.Contains($rule)) { $existing += "`r`n$rule`r`n" }
-  }
-  [IO.File]::WriteAllText($rules,$existing)
-  if ($g -notmatch '"proguard-rules\.pro"') {
-    if ($g -notmatch 'release\s*\{') { throw 'Release block not found in build.gradle.kts' }
-    $g = [regex]::Replace($g, 'release\s*\{', 'release {' + "`n            proguardFiles(getDefaultProguardFile(`"proguard-android-optimize.txt`"), `"proguard-rules.pro`")")
-  }
   [IO.File]::WriteAllText($gradle,$g)
-  Write-Host "R8 rules configured: $project"
   $iosIcons = if ($role -eq 'parent') { 'parent_ios_icons' } else { 'child_ios_icons' }
   Copy-Item "$root/$iosIcons/*" "$dest/ios/Runner/Assets.xcassets/AppIcon.appiconset" -Force
   $plist = "$dest/ios/Runner/Info.plist"
