@@ -1,0 +1,58 @@
+name: Build iOS Simulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Flutter environment
+        run: flutter doctor -v
+
+      - name: Build both simulator apps
+        shell: pwsh
+        run: ./build_apps.ps1 -BuildIosSimulator
+
+      - name: Package Parent App
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            apps/voc_wizard_parent/build/ios/iphonesimulator/Runner.app \
+            voc_wizard_parent_simulator.zip
+
+      - name: Package Child App
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            apps/voc_wizard_child/build/ios/iphonesimulator/Runner.app \
+            voc_wizard_child_simulator.zip
+
+      - name: Upload Parent Simulator App
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voc-Wizard-Parent-Simulator
+          path: voc_wizard_parent_simulator.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Child Simulator App
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voc-Wizard-Child-Simulator
+          path: voc_wizard_child_simulator.zip
+          retention-days: 30
+          if-no-files-found: error
