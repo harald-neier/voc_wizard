@@ -91,6 +91,24 @@ foreach ($role in @('parent','child')) {
   $x = [regex]::Replace($x,'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)', '${1}'+$name+'${2}')
   if ($x -notmatch 'NSLocalNetworkUsageDescription') { $x = $x -replace '</dict>\s*</plist>','<key>NSLocalNetworkUsageDescription</key><string>Vokabeln und Lernfortschritte im WLAN synchronisieren.</string><key>NSCameraUsageDescription</key><string>QR-Code und Vokabelseiten erfassen.</string><key>NSPhotoLibraryUsageDescription</key><string>Vokabelseiten importieren.</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>' }
   [IO.File]::WriteAllText($plist,$x)
+  # Set minimum iOS deployment target for Google ML Kit.
+  $iosMinVersion = '15.5'
+
+  $pbxproj = "$dest/ios/Runner.xcodeproj/project.pbxproj"
+  $p = Get-Content $pbxproj -Raw
+  $p = $p -replace 'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[\d.]+;', "IPHONEOS_DEPLOYMENT_TARGET = $iosMinVersion;"
+  [IO.File]::WriteAllText($pbxproj, $p)
+
+  $podfile = "$dest/ios/Podfile"
+  if (Test-Path $podfile) {
+    $p = Get-Content $podfile -Raw
+    if ($p -match "(?m)^\s*#?\s*platform\s+:ios,.*$") {
+      $p = $p -replace "(?m)^\s*#?\s*platform\s+:ios,.*$", "platform :ios, '$iosMinVersion'"
+    } else {
+      $p = "platform :ios, '$iosMinVersion'`n" + $p
+    }
+    [IO.File]::WriteAllText($podfile, $p)
+  }
   Remove-Item "$dest/test/widget_test.dart" -ErrorAction SilentlyContinue
   Copy-Item "$root/test/*" "$dest/test" -Force
     Push-Location $dest
