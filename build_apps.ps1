@@ -1,10 +1,11 @@
 ﻿param(
     [switch]$BuildApk,
-    [switch]$BuildIos
+    [switch]$BuildIos,
+    [switch]$BuildIosSimulator
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-if ($BuildIos -and -not $IsMacOS) {
+if (($BuildIos -or $BuildIosSimulator) -and -not $IsMacOS) {
     throw "iOS builds require macOS with Xcode."
 }
 function Run-Flutter {
@@ -137,7 +138,15 @@ foreach ($role in @('parent','child')) {
         "--dart-define=APP_ROLE=$role"
       )
     }
-
+    if ($BuildIosSimulator) {
+      Run-Flutter -flutterArgs @(
+        'build',
+        'ios',
+        '--simulator',
+        '--debug',
+        "--dart-define=APP_ROLE=$role"
+      )
+    }
   } finally {
     Pop-Location
   }
