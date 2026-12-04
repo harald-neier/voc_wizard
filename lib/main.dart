@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:typed_data';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'languages.dart';
 import 'language_page.dart';
 import 'speech.dart';
@@ -25,7 +28,16 @@ const appTitle = isParent ? 'Voc Wizard Parent' : 'Voc Wizard';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final db = await openDatabase(p.join(await getDatabasesPath(), isParent ? 'voc_parent_v11.db' : 'voc_child_v11.db'), version: 9, onUpgrade: (db, old, _) async { if(old<2) await createCatalog(db); if(old<3) await createLearningProfiles(db); if(old<4) await createSettings(db); if(old<5) await createAppearance(db); if(old<6) await createSyncState(db); if(old<7) await addBookLanguage(db); if(old<8) await createLanguages(db); if(old<9) await migrateLanguagePermissions(db); }, onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'), onCreate: (db, _) async {
+  final desktop = Platform.isWindows || Platform.isLinux;
+  if (desktop) {
+    ffi.sqfliteFfiInit();
+    databaseFactory = ffi.databaseFactoryFfi;
+  }
+  final dbDir = desktop
+      ? (await getApplicationSupportDirectory()).path
+      : await getDatabasesPath();
+  await Directory(dbDir).create(recursive: true);
+  final db = await openDatabase(p.join(dbDir, isParent ? 'voc_parent_v11.db' : 'voc_child_v11.db'), version: 9, onUpgrade: (db, old, _) async { if(old<2) await createCatalog(db); if(old<3) await createLearningProfiles(db); if(old<4) await createSettings(db); if(old<5) await createAppearance(db); if(old<6) await createSyncState(db); if(old<7) await addBookLanguage(db); if(old<8) await createLanguages(db); if(old<9) await migrateLanguagePermissions(db); }, onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'), onCreate: (db, _) async {
     await db.execute('CREATE TABLE words(id INTEGER PRIMARY KEY, book TEXT NOT NULL, unit TEXT NOT NULL, en TEXT NOT NULL, de TEXT NOT NULL, example TEXT NOT NULL)');
     await db.execute('CREATE TABLE progress(word INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE, profile TEXT NOT NULL, direction TEXT NOT NULL, mode TEXT NOT NULL, streak INTEGER NOT NULL, due INTEGER NOT NULL, attempts INTEGER NOT NULL, correct INTEGER NOT NULL, PRIMARY KEY(word,profile,direction,mode))');
     await createChildren(db);

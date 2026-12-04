@@ -1,12 +1,16 @@
 ﻿param(
     [switch]$BuildApk,
     [switch]$BuildIos,
-    [switch]$BuildIosSimulator
+    [switch]$BuildIosSimulator,
+    [switch]$BuildWindows
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 if (($BuildIos -or $BuildIosSimulator) -and -not $IsMacOS) {
     throw "iOS builds require macOS with Xcode."
+}
+if ($BuildWindows -and $env:OS -ne 'Windows_NT') {
+    throw "Windows builds require Windows with Visual Studio."
 }
 function Run-Flutter {
     param([string[]]$flutterArgs)
@@ -20,6 +24,22 @@ foreach ($role in @('parent','child')) {
   $project = "voc_wizard_$role"
   $dest = Join-Path $root "apps/$project"
   if (!(Test-Path $dest)) { Run-Flutter -flutterArgs @('create', '--platforms=android,ios', '--org', 'at.vocwizard', '--project-name', $project, $dest) }
+  if ($BuildWindows -and !(Test-Path "$dest/windows/CMakeLists.txt")) {
+    Run-Flutter -flutterArgs @('create', '--platforms=windows', '--org', 'at.vocwizard', '--project-name', $project, $dest)
+  }
+  if ($BuildWindows) {
+    Copy-Item "$root/windows_icons/$role.ico" "$dest/windows/runner/resources/app_icon.ico" -Force
+    $winMain = "$dest/windows/runner/main.cpp"
+    $w = Get-Content $winMain -Raw
+    $w = $w -replace 'window\.Create\(L"[^"]*"', ('window.Create(L"' + $name + '"')
+    [IO.File]::WriteAllText($winMain,$w)
+
+    # Ensure Flutter installs into the local Windows build bundle.
+    $cmake = "$dest/windows/CMakeLists.txt"
+    $c = Get-Content $cmake -Raw
+    $c = $c -replace '(?m)^[ \t]*if\(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT\)\s*\r?\n([ \t]*set\(CMAKE_INSTALL_PREFIX[^\r\n]+\))\s*\r?\n[ \t]*endif\(\)', '$1'
+    [IO.File]::WriteAllText($cmake,$c)
+  }
   Copy-Item "$root/lib/*" "$dest/lib" -Recurse -Force
   Copy-Item "$root/pubspec.yaml" "$dest/pubspec.yaml" -Force
   Copy-Item "$root/android/app/src/main/res/*" "$dest/android/app/src/main/res" -Recurse -Force
@@ -133,6 +153,12 @@ foreach ($role in @('parent','child')) {
         '--debug',
         "--dart-define=APP_ROLE=$role"
       )
+    }
+    if ($BuildWindows) {
+      Run-Flutter -flutterArgs @('build','windows','--release',"--dart-define=APP_ROLE=$role")
+      $release = Join-Path $dest 'build/windows/x64/runner/Release'
+      if (!(Test-Path (Join-Path $release "$project.exe"))) { throw "Windows executable missing: $project" }
+      Compress-Archive -Path "$release/*" -DestinationPath "$root/${project}_windows.zip" -Force
     }
   } finally {
     Pop-Location

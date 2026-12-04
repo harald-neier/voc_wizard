@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'dart:convert';
 import 'languages.dart';
+import 'dart:io';
 
 const speechLocales = <String,List<String>>{
   'en':['en-GB','en-US'], 'it':['it-IT'], 'fr':['fr-FR','fr-CA'],
@@ -41,7 +42,18 @@ class SpeechPlayer {
     await tts.stop();
     if(ticket!=generation)return;
     final lang=spokenLocale(foreign,prefs);
-    final available=await tts.isLanguageAvailable(lang);
+    final bool available;
+    if (Platform.isWindows) {
+      final languages = await tts.getLanguages;
+      final normalized = lang.toLowerCase().replaceAll('_', '-');
+      available = (languages as List).any(
+        (language) =>
+            language.toString().toLowerCase().replaceAll('_', '-') ==
+            normalized,
+      );
+    } else {
+      available = await tts.isLanguageAvailable(lang) == true;
+    }
     if(ticket!=generation)return;
     if(available!=true)throw StateError('Keine Stimme für $lang. Bitte installiere das passende Sprachpaket in den Systemeinstellungen.');
     await tts.setLanguage(lang);

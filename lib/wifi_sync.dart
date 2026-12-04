@@ -58,7 +58,7 @@ class _WifiSyncState extends State<WifiSync>{
  if(server!=null)...[Center(child:QrImageView(data:'$address|$key',size:220,backgroundColor:Colors.white)),SelectableText('$address|$key'),OutlinedButton(onPressed:()=>Clipboard.setData(ClipboardData(text:'$address|$key')),child:const Text('Kopplungscode kopieren')),OutlinedButton(onPressed:() async {await parentServer.stop();if(mounted)setState((){server=null;key=null;status='Server beendet';});},child:const Text('Server beenden'))],
  ]else ...[
  if(widget.onRegistered!=null)TextField(controller:name,enabled:!busy,maxLength:80,decoration:const InputDecoration(labelText:'Dein Name')),
- OutlinedButton.icon(onPressed:busy?null:() async {final value=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const PairScanner()));if(value!=null&&mounted)setState(()=>code.text=value);},icon:const Icon(Icons.qr_code_scanner),label:const Text('QR-Code scannen')),
+ if(Platform.isAndroid || Platform.isIOS || Platform.isMacOS) OutlinedButton.icon(onPressed:busy?null:() async {final value=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const PairScanner()));if(value!=null&&mounted)setState(()=>code.text=value);},icon:const Icon(Icons.qr_code_scanner),label:const Text('QR-Code scannen')),
  TextField(controller:code,enabled:!busy,decoration:const InputDecoration(labelText:'Kopplungscode vom Elterngerät')),
  FilledButton(onPressed:busy?null:sync,child:Text(widget.onRegistered!=null?'Registrieren und synchronisieren':'Synchronisieren'))],if(busy)const LinearProgressIndicator(),const SizedBox(height:16),Text(status)])));
 }
