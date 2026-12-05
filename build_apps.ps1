@@ -1,8 +1,9 @@
-﻿param(
+param(
     [switch]$BuildApk,
     [switch]$BuildIos,
     [switch]$BuildIosSimulator,
-    [switch]$BuildWindows
+    [switch]$BuildWindows,
+    [switch]$BuildLinux
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -11,6 +12,9 @@ if (($BuildIos -or $BuildIosSimulator) -and -not $IsMacOS) {
 }
 if ($BuildWindows -and $env:OS -ne 'Windows_NT') {
     throw "Windows builds require Windows with Visual Studio."
+}
+if ($BuildLinux -and -not $IsLinux) {
+    throw "Linux builds require Linux."
 }
 function Run-Flutter {
     param([string[]]$flutterArgs)
@@ -26,6 +30,15 @@ foreach ($role in @('parent','child')) {
   if (!(Test-Path $dest)) { Run-Flutter -flutterArgs @('create', '--platforms=android,ios', '--org', 'at.vocwizard', '--project-name', $project, $dest) }
   if ($BuildWindows -and !(Test-Path "$dest/windows/CMakeLists.txt")) {
     Run-Flutter -flutterArgs @('create', '--platforms=windows', '--org', 'at.vocwizard', '--project-name', $project, $dest)
+  }
+  if ($BuildLinux -and !(Test-Path "$dest/linux/CMakeLists.txt")) {
+    Run-Flutter -flutterArgs @('create', '--platforms=linux', '--org', 'at.vocwizard', '--project-name', $project, $dest)
+  }
+  if ($BuildLinux) {
+    $runner = "$dest/linux/runner/my_application.cc"
+    $c = Get-Content $runner -Raw
+    $c = $c -replace '(gtk_(?:window|header_bar)_set_title\([^,]+,\s*)"[^"\r\n]*"', ('$1"' + $name + '"')
+    [IO.File]::WriteAllText($runner,$c)
   }
   if ($BuildWindows) {
     Copy-Item "$root/windows_icons/$role.ico" "$dest/windows/runner/resources/app_icon.ico" -Force
@@ -159,6 +172,15 @@ foreach ($role in @('parent','child')) {
       $release = Join-Path $dest 'build/windows/x64/runner/Release'
       if (!(Test-Path (Join-Path $release "$project.exe"))) { throw "Windows executable missing: $project" }
       Compress-Archive -Path "$release/*" -DestinationPath "$root/${project}_windows.zip" -Force
+    }
+    if ($BuildLinux) {
+      Run-Flutter -flutterArgs @('build','linux','--release',"--dart-define=APP_ROLE=$role")
+      $bundle = Join-Path $dest 'build/linux/x64/release/bundle'
+      if (!(Test-Path (Join-Path $bundle $project))) { throw "Linux executable missing: $project" }
+      $iconDir = if ($role -eq 'parent') { 'parent_ios_icons' } else { 'child_ios_icons' }
+      Copy-Item "$root/$iconDir/Icon-App-1024x1024@1x.png" "$bundle/icon.png" -Force
+      & tar -czf "$root/${project}_linux.tar.gz" -C $bundle .
+      if ($LASTEXITCODE -ne 0) { throw "Linux packaging failed: $project" }
     }
   } finally {
     Pop-Location

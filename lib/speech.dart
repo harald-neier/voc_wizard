@@ -35,10 +35,45 @@ class SpeechPrefs {
 }
 class SpeechPlayer {
   final tts=FlutterTts();
+  Process? _linuxSpeech;
   int generation=0;
-  Future<void> stop() async {generation++;try{await tts.stop();}catch(_) {}}
+  void _stopLinux() {
+    _linuxSpeech?.kill();
+    _linuxSpeech = null;
+  }
+  Future<void> _speakLinux(String text, String lang, double speed, int ticket) async {
+    _stopLinux();
+    final voice = lang.toLowerCase();
+    final wordsPerMinute = (175 * speed).round().toString();
+    final Process process;
+    try {
+      process = await Process.start('espeak-ng', ['-v', voice, '-s', wordsPerMinute, '--stdin']);
+    } on ProcessException {
+      throw StateError('Bitte espeak-ng installieren (sudo apt install espeak-ng).');
+    }
+    if (ticket != generation) { process.kill(); } else { _linuxSpeech = process; }
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final output = process.stdout.drain<void>();
+    try {
+      if (ticket == generation) process.stdin.write(text);
+      await process.stdin.close();
+      final code = await process.exitCode;
+      final message = await errors;
+      await output;
+      if (ticket == generation && code != 0) {
+        throw StateError('Linux-Sprachausgabe ($lang): $message');
+      }
+    } finally {
+      if (identical(_linuxSpeech, process)) _linuxSpeech = null;
+    }
+  }
+  Future<void> stop() async {generation++;if(Platform.isLinux){_stopLinux();return;}try{await tts.stop();}catch(_) {}}
   Future<void> speak(String text,bool foreign,SpeechPrefs prefs) async {
     final ticket=++generation;
+    if (Platform.isLinux) {
+      await _speakLinux(text, spokenLocale(foreign,prefs), prefs.speed, ticket);
+      return;
+    }
     await tts.stop();
     if(ticket!=generation)return;
     final lang=spokenLocale(foreign,prefs);

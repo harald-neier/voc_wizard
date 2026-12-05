@@ -9,8 +9,8 @@ Future<void> addBookLanguage(DatabaseExecutor db) async {
   await db.execute('DROP TRIGGER IF EXISTS catalog_insert');
   await db.execute('DROP TRIGGER IF EXISTS catalog_update');
   await db.execute("ALTER TABLE books ADD COLUMN language TEXT NOT NULL DEFAULT 'en'");
-  await db.execute('CREATE TRIGGER catalog_insert AFTER INSERT ON words BEGIN INSERT OR IGNORE INTO books(name) VALUES(NEW.book); INSERT OR IGNORE INTO units VALUES(NEW.book,NEW.unit); END');
-  await db.execute('CREATE TRIGGER catalog_update AFTER UPDATE OF book,unit ON words BEGIN INSERT OR IGNORE INTO books(name) VALUES(NEW.book); INSERT OR IGNORE INTO units VALUES(NEW.book,NEW.unit); END');
+  await db.execute('CREATE TRIGGER catalog_insert AFTER INSERT ON words BEGIN INSERT INTO books(name) SELECT NEW.book WHERE NOT EXISTS (SELECT 1 FROM books WHERE name=NEW.book); INSERT INTO units(book,name) SELECT NEW.book,NEW.unit WHERE NOT EXISTS (SELECT 1 FROM units WHERE book=NEW.book AND name=NEW.unit); END');
+  await db.execute('CREATE TRIGGER catalog_update AFTER UPDATE OF book,unit ON words BEGIN INSERT INTO books(name) SELECT NEW.book WHERE NOT EXISTS (SELECT 1 FROM books WHERE name=NEW.book); INSERT INTO units(book,name) SELECT NEW.book,NEW.unit WHERE NOT EXISTS (SELECT 1 FROM units WHERE book=NEW.book AND name=NEW.unit); END');
 }
 
 bool validLanguageCode(Object? value) =>
@@ -54,4 +54,14 @@ Future<void> migrateLanguagePermissions(DatabaseExecutor db) async {
  await createLanguagePermissions(db);
  final codes=(await listLanguages(db)).map((r)=>r['code'] as String).toList();
  for(final child in await db.query('children')) {await saveLanguagePermissions(db,child['uid'] as String,codes);}
+}
+
+
+// Version 10: make catalog triggers independent of
+// the conflict strategy of the outer SQL statement.
+Future<void> migrateCatalogTriggers(DatabaseExecutor db) async {
+  await db.execute('DROP TRIGGER IF EXISTS catalog_insert');
+  await db.execute('DROP TRIGGER IF EXISTS catalog_update');
+  await db.execute('CREATE TRIGGER catalog_insert AFTER INSERT ON words BEGIN INSERT INTO books(name) SELECT NEW.book WHERE NOT EXISTS (SELECT 1 FROM books WHERE name=NEW.book); INSERT INTO units(book,name) SELECT NEW.book,NEW.unit WHERE NOT EXISTS (SELECT 1 FROM units WHERE book=NEW.book AND name=NEW.unit); END');
+  await db.execute('CREATE TRIGGER catalog_update AFTER UPDATE OF book,unit ON words BEGIN INSERT INTO books(name) SELECT NEW.book WHERE NOT EXISTS (SELECT 1 FROM books WHERE name=NEW.book); INSERT INTO units(book,name) SELECT NEW.book,NEW.unit WHERE NOT EXISTS (SELECT 1 FROM units WHERE book=NEW.book AND name=NEW.unit); END');
 }

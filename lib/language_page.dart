@@ -10,7 +10,7 @@ class LanguagePage extends StatefulWidget {
 class _LanguagePageState extends State<LanguagePage> {
   late Future<List<Map<String,Object?>>> data;
   @override void initState(){super.initState();data=listLanguages(widget.db);}
-  void refresh(){if(mounted)setState(()=>data=listLanguages(widget.db));}
+  void refresh(){if(mounted)setState((){data=listLanguages(widget.db);});}
   void message(String text){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));}
   Future<void> edit([Map<String,Object?>? row]) async {
     String code=row?['code'] as String? ?? '', name=row?['name'] as String? ?? '';

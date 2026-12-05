@@ -38,7 +38,7 @@ Future<void> exportWords(BuildContext context, Database db,{String? book,String?
     final name='voc_wizard_${DateTime.now().millisecondsSinceEpoch}.csv';
     final bytes=utf8.encode(encodeCsv(rows,language:language));
     if(!context.mounted)return;
-    final share=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('${rows.length} Vokabeln exportieren'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Abbrechen')),TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Speichern')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Teilen'))]));
+    final share=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('${rows.length} Vokabeln exportieren'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Abbrechen')),TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Speichern')),if(!Platform.isLinux) FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Teilen'))]));
     if(share==null)return;
     if(share){final dir=await getTemporaryDirectory();final file=await File('${dir.path}/$name').writeAsBytes(bytes);await Share.shareXFiles([XFile(file.path,mimeType:'text/csv')]);}
     else {final path=await FilePicker.platform.saveFile(dialogTitle:'CSV speichern',fileName:name,type:FileType.custom,allowedExtensions:['csv'],bytes:bytes);if(path==null)return;if(Platform.isWindows || Platform.isLinux)await File(path).writeAsBytes(bytes);}

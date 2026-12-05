@@ -37,7 +37,7 @@ Future<void> main() async {
       ? (await getApplicationSupportDirectory()).path
       : await getDatabasesPath();
   await Directory(dbDir).create(recursive: true);
-  final db = await openDatabase(p.join(dbDir, isParent ? 'voc_parent_v11.db' : 'voc_child_v11.db'), version: 9, onUpgrade: (db, old, _) async { if(old<2) await createCatalog(db); if(old<3) await createLearningProfiles(db); if(old<4) await createSettings(db); if(old<5) await createAppearance(db); if(old<6) await createSyncState(db); if(old<7) await addBookLanguage(db); if(old<8) await createLanguages(db); if(old<9) await migrateLanguagePermissions(db); }, onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'), onCreate: (db, _) async {
+  final db = await openDatabase(p.join(dbDir, isParent ? 'voc_parent_v11.db' : 'voc_child_v11.db'), version: 10, onUpgrade: (db, old, _) async { if(old<2) await createCatalog(db); if(old<3) await createLearningProfiles(db); if(old<4) await createSettings(db); if(old<5) await createAppearance(db); if(old<6) await createSyncState(db); if(old<7) await addBookLanguage(db); if(old<8) await createLanguages(db); if(old<9) await migrateLanguagePermissions(db); if(old<10) await migrateCatalogTriggers(db); }, onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'), onCreate: (db, _) async {
     await db.execute('CREATE TABLE words(id INTEGER PRIMARY KEY, book TEXT NOT NULL, unit TEXT NOT NULL, en TEXT NOT NULL, de TEXT NOT NULL, example TEXT NOT NULL)');
     await db.execute('CREATE TABLE progress(word INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE, profile TEXT NOT NULL, direction TEXT NOT NULL, mode TEXT NOT NULL, streak INTEGER NOT NULL, due INTEGER NOT NULL, attempts INTEGER NOT NULL, correct INTEGER NOT NULL, PRIMARY KEY(word,profile,direction,mode))');
     await createChildren(db);
@@ -125,8 +125,8 @@ Future<void> createCatalog(Database db) async {
   await db.execute('CREATE TABLE IF NOT EXISTS units(book TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(book,name))');
   await db.execute('INSERT OR IGNORE INTO books(name) SELECT DISTINCT book FROM words');
   await db.execute('INSERT OR IGNORE INTO units SELECT DISTINCT book,unit FROM words');
-  await db.execute('CREATE TRIGGER IF NOT EXISTS catalog_insert AFTER INSERT ON words BEGIN INSERT OR IGNORE INTO books(name) VALUES(NEW.book); INSERT OR IGNORE INTO units VALUES(NEW.book,NEW.unit); END');
-  await db.execute('CREATE TRIGGER IF NOT EXISTS catalog_update AFTER UPDATE OF book,unit ON words BEGIN INSERT OR IGNORE INTO books(name) VALUES(NEW.book); INSERT OR IGNORE INTO units VALUES(NEW.book,NEW.unit); END');
+  await db.execute('CREATE TRIGGER IF NOT EXISTS catalog_insert AFTER INSERT ON words BEGIN INSERT INTO books(name) SELECT NEW.book WHERE NOT EXISTS (SELECT 1 FROM books WHERE name=NEW.book); INSERT INTO units(book,name) SELECT NEW.book,NEW.unit WHERE NOT EXISTS (SELECT 1 FROM units WHERE book=NEW.book AND name=NEW.unit); END');
+  await db.execute('CREATE TRIGGER IF NOT EXISTS catalog_update AFTER UPDATE OF book,unit ON words BEGIN INSERT INTO books(name) SELECT NEW.book WHERE NOT EXISTS (SELECT 1 FROM books WHERE name=NEW.book); INSERT INTO units(book,name) SELECT NEW.book,NEW.unit WHERE NOT EXISTS (SELECT 1 FROM units WHERE book=NEW.book AND name=NEW.unit); END');
 }
 
 class Home extends StatefulWidget {
@@ -221,7 +221,7 @@ class _LibraryState extends State<Library> {
   late Future<List<List<Map<String,Object?>>>> data;
   @override void initState(){super.initState();data=load();}
   Future<List<List<Map<String,Object?>>>> load() async => widget.db.transaction((t) async {languages=await listLanguages(t); final books=await t.query('books',where:'language=?',whereArgs:[language]); return [books,await t.rawQuery('SELECT u.* FROM units u JOIN books b ON b.name=u.book WHERE b.language=?',[language]),await t.rawQuery('SELECT w.* FROM words w JOIN books b ON b.name=w.book WHERE b.language=? ORDER BY w.id',[language])];});
-  void refresh(){if(mounted)setState(()=>data=load());}
+  void refresh(){if(mounted)setState((){data=load();});}
   void message(String text){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));}
   int natural(String a,String b)=>naturalCompare(a,b);
   Future<String?> nameDialog(String title,[String initial='']) async {

@@ -53,3 +53,6 @@ Thumbs.db
 
 # Generated Flutter applications
 /apps/
+
+# Linux release bundles
+/*_linux.tar.gz

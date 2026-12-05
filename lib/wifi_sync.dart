@@ -142,7 +142,7 @@ class ParentServer {
  }catch(e){r.response.statusCode=400;report('Synchronisierung abgelehnt.');}finally{await r.response.close();}
  }
  }
-Future<List<String>> privateIps() async => (await NetworkInterface.list(type:InternetAddressType.IPv4,includeLoopback:false)).expand((i)=>i.addresses).map((a)=>a.address).where((a)=>a.startsWith('192.168.')||a.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2[0-9]|3[01])\.').hasMatch(a)).toList();
+Future<List<String>> privateIps() async => (await NetworkInterface.list(type:InternetAddressType.IPv4,includeLoopback:false)).where((i)=>i.name!="lo").expand((i)=>i.addresses).map((a)=>a.address).where((a)=>a.startsWith('192.168.')||a.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2[0-9]|3[01])\.').hasMatch(a)).toList();
 Future<Uri> findServer(Uri saved,String key) async {
  Future<bool> probe(Uri uri) async {
  final c=HttpClient()..connectionTimeout=const Duration(milliseconds:450);
@@ -163,7 +163,7 @@ Future<String> synchronize(Database db,String initialProfile,String pairCode,Str
  final client=HttpClient()..connectionTimeout=const Duration(seconds:5);
  try{
  var pair=pairCode.trim();final parts=pair.split('|');if(parts.length!=2||base64Url.decode(parts[1]).length!=32)throw const FormatException('Kopplungscode ungültig');
- var uri=Uri.parse('http://${parts[0]}/sync');final ip=InternetAddress.tryParse(uri.host);if(ip==null||ip.type!=InternetAddressType.IPv4||!(uri.host.startsWith('192.168.')||uri.host.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2[0-9]|3[01])\.').hasMatch(uri.host)))throw const FormatException('Nur private WLAN-Adressen erlaubt');
+ var uri=Uri.parse('http://${parts[0]}/sync');final ip=InternetAddress.tryParse(uri.host);if(ip==null||ip.type!=InternetAddressType.IPv4||!(uri.host=='127.0.0.1'||uri.host.startsWith('192.168.')||uri.host.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2[0-9]|3[01])\.').hasMatch(uri.host)))throw const FormatException('Nur private WLAN-Adressen erlaubt');
  uri=await findServer(uri,parts[1]);pair='${uri.host}:${uri.port}|${parts[1]}';
  var profile=initialProfile;
  if(profile.isEmpty){
