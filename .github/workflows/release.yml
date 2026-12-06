@@ -1,0 +1,93 @@
+name: Release all platforms
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate release tag and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/tags/v* ]]
+          version=$(sed -n 's/^version: *//p' pubspec.yaml | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "v${version%%+*}" ]]
+
+  android:
+    needs: validate
+    uses: ./.github/workflows/build-android.yml
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
+  windows:
+    needs: validate
+    uses: ./.github/workflows/build-windows.yml
+
+  linux:
+    needs: validate
+    uses: ./.github/workflows/build-linux.yml
+
+  ios:
+    needs: validate
+    uses: ./.github/workflows/build-ios.yml
+
+  ios-simulator:
+    needs: validate
+    uses: ./.github/workflows/build-ios-simulator.yml
+
+  macos:
+    needs: validate
+    uses: ./.github/workflows/build-macos.yml
+
+  publish:
+    needs: [android, windows, linux, ios, ios-simulator, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish common release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(
+            artifacts/voc_wizard_parent.apk
+            artifacts/voc_wizard_child.apk
+            artifacts/voc_wizard_parent_windows.zip
+            artifacts/voc_wizard_child_windows.zip
+            artifacts/voc_wizard_parent_linux.tar.gz
+            artifacts/voc_wizard_child_linux.tar.gz
+            artifacts/voc_wizard_parent_ios.zip
+            artifacts/voc_wizard_child_ios.zip
+            artifacts/voc_wizard_parent_macos.zip
+            artifacts/voc_wizard_child_macos.zip
+          )
+          for file in "${files[@]}"; do test -s "$file"; done
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Voc Wizard $GITHUB_REF_NAME" --generate-notes \
+              --notes "iOS ZIPs contain unsigned device builds for developers, not installable IPA files. macOS builds are not Developer-ID notarized. Simulator builds are available in Actions artifacts."
+          fi
