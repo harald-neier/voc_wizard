@@ -3,7 +3,8 @@ param(
     [switch]$BuildIos,
     [switch]$BuildIosSimulator,
     [switch]$BuildWindows,
-    [switch]$BuildLinux
+    [switch]$BuildLinux,
+    [switch]$BuildMacOS
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -16,6 +17,7 @@ if ($BuildWindows -and $env:OS -ne 'Windows_NT') {
 if ($BuildLinux -and -not $IsLinux) {
     throw "Linux builds require Linux."
 }
+if ($BuildMacOS -and -not $IsMacOS) { throw "macOS builds require macOS with Xcode." }
 function Run-Flutter {
     param([string[]]$flutterArgs)
     & flutter @flutterArgs
@@ -33,6 +35,40 @@ foreach ($role in @('parent','child')) {
   }
   if ($BuildLinux -and !(Test-Path "$dest/linux/CMakeLists.txt")) {
     Run-Flutter -flutterArgs @('create', '--platforms=linux', '--org', 'at.vocwizard', '--project-name', $project, $dest)
+  }
+  if ($BuildMacOS) {
+    if (!(Test-Path "$dest/macos/Runner.xcodeproj/project.pbxproj")) {
+      Run-Flutter -flutterArgs @('create', '--platforms=macos', '--org', 'at.vocwizard', '--project-name', $project, $dest)
+    }
+    $config = "$dest/macos/Runner/Configs/AppInfo.xcconfig"
+    $c = Get-Content $config -Raw
+    $c = $c -replace '(?m)^PRODUCT_NAME\s*=.*$', "PRODUCT_NAME = $name"
+    [IO.File]::WriteAllText($config,$c)
+    $iconTarget = "$dest/macos/Runner/Assets.xcassets/AppIcon.appiconset"
+    Copy-Item "$root/macos_icons/$role/*" $iconTarget -Force
+    foreach ($entitlement in @('DebugProfile.entitlements','Release.entitlements')) {
+      $ep = "$dest/macos/Runner/$entitlement"
+      foreach ($key in @('com.apple.security.network.client','com.apple.security.network.server','com.apple.security.files.user-selected.read-write','com.apple.security.device.camera')) {
+        & /usr/libexec/PlistBuddy -c "Set :$key true" $ep 2>$null
+        if ($LASTEXITCODE -ne 0) {
+          & /usr/libexec/PlistBuddy -c "Add :$key bool true" $ep
+          if ($LASTEXITCODE -ne 0) { throw "Cannot set entitlement $key" }
+        }
+      }
+      & /usr/libexec/PlistBuddy -c 'Print :keychain-access-groups' $ep 2>$null
+      if ($LASTEXITCODE -ne 0) {
+        & /usr/libexec/PlistBuddy -c 'Add :keychain-access-groups array' $ep
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot configure Keychain entitlement' }
+      }
+    }
+    $mp = "$dest/macos/Runner/Info.plist"
+    foreach ($entry in @(@('NSLocalNetworkUsageDescription','Vokabeln und Lernfortschritte im WLAN synchronisieren.'),@('NSCameraUsageDescription','QR-Code des Elternservers scannen.'))) {
+      & /usr/libexec/PlistBuddy -c "Set :$($entry[0]) $($entry[1])" $mp 2>$null
+      if ($LASTEXITCODE -ne 0) {
+        & /usr/libexec/PlistBuddy -c "Add :$($entry[0]) string $($entry[1])" $mp
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot configure macOS Info.plist' }
+      }
+    }
   }
   if ($BuildLinux) {
     $runner = "$dest/linux/runner/my_application.cc"
@@ -172,6 +208,13 @@ foreach ($role in @('parent','child')) {
       $release = Join-Path $dest 'build/windows/x64/runner/Release'
       if (!(Test-Path (Join-Path $release "$project.exe"))) { throw "Windows executable missing: $project" }
       Compress-Archive -Path "$release/*" -DestinationPath "$root/${project}_windows.zip" -Force
+    }
+    if ($BuildMacOS) {
+      Run-Flutter -flutterArgs @('build','macos','--release',"--dart-define=APP_ROLE=$role")
+      $bundle = Join-Path $dest "build/macos/Build/Products/Release/$name.app"
+      if (!(Test-Path $bundle)) { throw "macOS bundle missing: $bundle" }
+      & ditto -c -k --sequesterRsrc --keepParent $bundle "$root/${project}_macos.zip"
+      if ($LASTEXITCODE -ne 0) { throw "macOS packaging failed: $project" }
     }
     if ($BuildLinux) {
       Run-Flutter -flutterArgs @('build','linux','--release',"--dart-define=APP_ROLE=$role")
