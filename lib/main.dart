@@ -16,6 +16,7 @@ import 'children.dart';
 import 'dart:convert';
 import 'progress_view.dart';
 import 'learning_profiles.dart';
+import 'study_selection.dart';
 import 'csv_transfer.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
@@ -159,6 +160,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
  if(mounted)setState((){pending=count;lastSync=last;});
  if(syncInProgress)return;
  final pair=await savedPair(profile,false);if(pair==null){if(mounted)setState(()=>syncStatus='Noch nicht gekoppelt');return;}
+ if(studyOpen||syncInProgress||pair!=await savedPair(profile,false)||studyOpen||syncInProgress)return;
  if(mounted)setState(()=>syncStatus='Synchronisierung läuft …');
  await synchronize(widget.db,profile,pair,'',(v){if(mounted)setState(()=>syncStatus=v);});
  }catch(_){if(mounted)setState(()=>syncStatus=isParent?'Server nicht erreichbar – WLAN prüfen':'Offline – Fortschritt lokal gespeichert');}
@@ -169,7 +171,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
  }
 
   String get profile=>widget.profile;
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text(appTitle),actions:[IconButton(tooltip:'Einstellungen',icon:const Icon(Icons.settings),onPressed:() async {await Navigator.push(context,MaterialPageRoute(builder:(_)=>AppSettings(db:widget.db,profile:profile,design:widget.design,onDesign:widget.onDesign)));if(mounted)setState((){});})]),body:SafeArea(child:ListView(primary:true,padding:const EdgeInsets.fromLTRB(20,20,20,40),children:[
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text(appTitle),actions:[IconButton(tooltip:'Einstellungen',icon:const Icon(Icons.settings),onPressed:() async {await Navigator.push(context,MaterialPageRoute(builder:(_)=>AppSettings(db:widget.db,profile:profile,design:widget.design,onDesign:widget.onDesign,onReset:()=>widget.onProfile(''))));if(mounted){if(!isParent)await refreshLanguages();if(mounted)setState((){});requestSync();}})]),body:SafeArea(child:ListView(primary:true,padding:const EdgeInsets.fromLTRB(20,20,20,40),children:[
     Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:palettes[widget.design]![0],borderRadius:BorderRadius.circular(20)),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text(appTitle,style:TextStyle(fontSize:26,fontWeight:FontWeight.bold,color:Colors.white)),const SizedBox(height:8),Text(isParent?'Lernstoff verwalten':'Bereit zum Lernen?',style:const TextStyle(fontSize:18,color:Colors.white)),const Text(isParent?'Vokabeln und Lernfortschritte':'Dein Tempo. Dein Fortschritt.',style:TextStyle(color:Colors.white70))])),MountainMark(colors:palettes[widget.design]!)])),
     const SizedBox(height:20),
     if(!isParent) FutureBuilder<String>(future:childName(widget.db,profile),builder:(c,s)=>Text(s.data??'',style:Theme.of(c).textTheme.titleLarge)),
@@ -188,8 +190,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 }
 class AppSettings extends StatefulWidget {
  final Database db; final String profile;
- final String design;final Future<void> Function(String) onDesign;
- const AppSettings({super.key,required this.db,required this.profile,required this.design,required this.onDesign});
+ final String design;final Future<void> Function(String) onDesign;final VoidCallback onReset;
+ const AppSettings({super.key,required this.db,required this.profile,required this.design,required this.onDesign,required this.onReset});
  @override State<AppSettings> createState()=>_AppSettingsState();
 }
 class _AppSettingsState extends State<AppSettings>{
@@ -199,10 +201,18 @@ class _AppSettingsState extends State<AppSettings>{
  if(result!=null){await renameChild(db,profile,result);if(mounted)setState((){});}
  }
 
+ Future<void> disconnect(bool reset) async {
+ final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(reset?'App vollständig zurücksetzen?':'Parent-Verbindung trennen?'),content:Text(reset?'Alle lokalen Vokabeln, Fortschritte und Einstellungen werden gelöscht.':'Vokabeln und Lernfortschritt bleiben lokal erhalten.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Bestätigen'))]));
+ if(yes!=true||!mounted)return;
+ try{await disconnectParent(db,profile,reset:reset);if(!mounted)return;if(reset){Navigator.pop(context);widget.onReset();}else{setState((){});requestSync();}}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('$e')));}
+ }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Einstellungen')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
  if(!isParent) Card(child:ListTile(leading:const Icon(Icons.person),title:const Text('Name bearbeiten'),subtitle:FutureBuilder<String>(future:childName(db,profile),builder:(c,s)=>Text(s.data??'')),onTap:editName)),
  Card(child:ListTile(leading:const Icon(Icons.palette_outlined),title:const Text('Layout auswählen'),subtitle:Text(design),onTap:() async {final value=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('Dein Design'),children:[for(final entry in palettes.entries)SimpleDialogOption(onPressed:()=>Navigator.pop(c,entry.key),child:Row(children:[Expanded(child:Text(entry.key)),for(final color in entry.value)Container(width:20,height:24,color:color)]))]));if(value!=null){await widget.onDesign(value);if(mounted)setState(()=>design=value);}})),
  Card(child:ListTile(leading:const Icon(Icons.wifi),title:const Text('WLAN-Synchronisierung'),subtitle:const Text(isParent?'Lernstoff bereitstellen':'Lernstoff empfangen und Fortschritt übertragen'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>WifiSync(db:db,profile:profile,parentOnly:isParent,childOnly:!isParent))))),
+ if(!isParent) Card(child:ListTile(title:const Text('Parent-Verbindung trennen'),onTap:()=>disconnect(false))),
+ if(!isParent) Card(child:ListTile(title:const Text('Parent wechseln'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>WifiSync(db:db,profile:profile,childOnly:true,switchParent:true))))),
+ if(!isParent) Card(child:ListTile(title:const Text('App vollständig zurücksetzen'),onTap:()=>disconnect(true))),
  if(!isParent) Card(child:ListTile(leading:const Icon(Icons.volume_up),title:const Text('Sprachausgabe'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SpeechSettings(db:db,profile:profile))))),
  if(isParent) Card(child:ListTile(leading:const Icon(Icons.storage),title:const Text('Datenverwaltung'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DataSettings(db:db))))),
  FutureBuilder<PackageInfo>(future:PackageInfo.fromPlatform(),builder:(c,s)=>Center(child:Text('$appTitle ${s.data?.version ?? ""}'))),
@@ -335,22 +345,26 @@ class Setup extends StatefulWidget {
 }
 class _SetupState extends State<Setup>{
   String get settingsProfile=>widget.language=='en'?widget.profile:'${widget.profile}:${widget.language}';
-  String mode='Karteikarten',direction='EN → DE',selection='all'; bool busy=false;
+  String mode='Karteikarten',direction='EN → DE',selection='all'; bool busy=false; bool transitioning=false;
   final openBooks=<String>{};
   late final Future<List<List<Map<String,Object?>>>> data;
-  @override void initState(){super.initState();data=load();}
+  @override void initState(){super.initState();studyOpen=true;data=load();}
+  @override void dispose(){if(!transitioning){studyOpen=false;requestSync();}super.dispose();}
   Future<List<List<Map<String,Object?>>>> load() async {
+    while(syncInProgress){await Future<void>.delayed(const Duration(milliseconds:200));if(!mounted)return [[],[]];}
     final groups=(await widget.db.rawQuery("SELECT DISTINCT w.book,w.unit FROM words w JOIN books b ON b.name=w.book WHERE b.language=?",[widget.language])).toList();
     groups.sort(compareGroups);
     final profiles=await widget.db.query('learning_profiles',where:'(owner=? OR owner=?) AND id IN (SELECT lu.profile_id FROM learning_units lu JOIN books b ON b.name=lu.book WHERE b.language=?)',whereArgs:[widget.profile,'Beide',widget.language],orderBy:'name COLLATE NOCASE');
     final saved=await widget.db.query('study_settings',where:'profile=?',whereArgs:[settingsProfile]);
-    if(saved.isNotEmpty){final r=saved.first;final key=r['selection'] as String;final valid=key=='all'||groups.any((g)=>unitKey(g)==key||bookKey(g['book'] as String)==key)||profiles.any((p)=>"p:${p['id']}"==key);if(valid){selection=key;for(final g in groups){final book=g['book'] as String;if(unitKey(g)==key||bookKey(book)==key)openBooks.add(book);}}mode=r['mode'] as String;direction=r['direction'] as String;if(widget.quick&&valid&&mounted)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted&&!busy)start(groups,profiles);});}
+    if(saved.isNotEmpty){final r=saved.first;final key=r['selection'] as String;final valid=key=='all'||groups.any((g)=>unitKey(g)==key||bookKey(g['book'] as String)==key)||profiles.any((p)=>"p:${p['id']}"==key);if(valid){selection=key;for(final g in groups){final book=g['book'] as String;if(unitKey(g)==key||bookKey(book)==key)openBooks.add(book);}}mode=r['mode'] as String;direction=r['direction'] as String;if(widget.quick&&valid&&mounted)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted&&!busy)start(groups,profiles,resume:true);});}
     return [groups,profiles];
   }
-  Future<void> start(List<Map<String,Object?>> groups,List<Map<String,Object?>> profiles) async {
-    if(syncInProgress){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Bitte Synchronisierung abwarten.')));return;}
+  Future<void> start(List<Map<String,Object?>> groups,List<Map<String,Object?>> profiles,{bool resume=false}) async {
+    if(busy)return;
     setState(()=>busy=true);
+    studyOpen=true;
     try {
+      while(syncInProgress){await Future<void>.delayed(const Duration(milliseconds:200));if(!mounted)return;}
       if(!(await allowedLanguages(widget.db,widget.profile)).contains(widget.language)){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Diese Lernsprache ist nicht freigegeben.')));return;}
       final weights=<(String,String),double>{};
       String label='Alle Vokabeln';
@@ -371,13 +385,14 @@ class _SetupState extends State<Setup>{
       final words=rows.where((w)=>selection=='all'||weights.containsKey((w['book'],w['unit']))).map((w)=><String,Object?>{...w,'priority':weights[(w['book'],w['unit'])]??1.0}).toList();
       if(!mounted)return;
       if(words.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Keine passenden Vokabeln.')));return;}
+      if(!resume){await widget.db.transaction((t) async {for(final w in words){if((w['streak'] as int)>=3){await t.update('progress',{'streak':2},where:'word=? AND profile=? AND direction=? AND mode=?',whereArgs:[w['id'],widget.profile,direction,mode]);w['streak']=2;}}});}
       await widget.db.insert('study_settings',{'profile':settingsProfile,'selection':selection,'mode':mode,'direction':direction},conflictAlgorithm:ConflictAlgorithm.replace);
       if(!mounted)return;
-      studyOpen=true;
+      transitioning=true;
       await Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>Study(db:widget.db,profile:widget.profile,mode:mode,direction:direction,words:words,label:label,language:widget.language)));
       studyOpen=false;requestSync();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Lernstart fehlgeschlagen: $e')));}
-    finally{studyOpen=false;if(mounted)setState(()=>busy=false);}
+    finally{if(transitioning)studyOpen=false;if(mounted)setState(()=>busy=false);}
   }
   Widget choice(String value,String label)=>ListTile(leading:Icon(selection==value?Icons.radio_button_checked:Icons.radio_button_unchecked),title:Text(label),selected:selection==value,onTap:busy?null:()=>setState(()=>selection=value));
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('Lernen')),body:FutureBuilder<List<List<Map<String,Object?>>>>(future:data,builder:(context,s){if(s.hasError)return Center(child:Text('${s.error}'));if(!s.hasData)return const Center(child:CircularProgressIndicator());final groups=s.data![0],profiles=s.data![1];return SafeArea(top:false,child:ListView(padding:const EdgeInsets.all(20),children:[
@@ -420,13 +435,7 @@ class _StudyState extends State<Study>{
   }
   Widget spokenText(String value,bool answer,TextStyle? style)=>Row(children:[Expanded(child:Text(value,textAlign:TextAlign.center,style:style)),if(speech?.enabled==true)IconButton(tooltip:'Vorlesen',icon:const Icon(Icons.volume_up),onPressed:()=>speakWord(answer))]);
   int pick(){
-    final candidates=List.generate(widget.words.length,(i)=>i).where((i)=>!recent.contains(i)).toList();
-    if(candidates.isEmpty)return 0;
-    final ready=candidates.where((i)=>retry.containsKey(i)&&retry[i]!<=known+unsure+missed).toList();
-    if(ready.isNotEmpty){ready.sort((a,b)=>retry[a]!.compareTo(retry[b]!));return ready.first;}
-    final weights=candidates.map((i)=>learningWeight(widget.words[i],DateTime.now().millisecondsSinceEpoch)).toList();
-    var draw=random.nextDouble()*weights.fold<double>(0,(a,b)=>a+b);
-    for(int i=0;i<candidates.length;i++){draw-=weights[i];if(draw<0)return candidates[i];}return candidates.last;
+    return pickStudyWord(widget.words,recent,retry,known+unsure+missed,random,DateTime.now().millisecondsSinceEpoch);
   }
   void finish(){if(!busy){player.stop();watch.stop();setState(()=>finished=true);requestSync();}}
   @override void dispose(){player.stop();input.dispose();requestSync();super.dispose();}

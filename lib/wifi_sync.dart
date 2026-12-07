@@ -33,15 +33,15 @@ class PairScanner extends StatelessWidget {
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('QR-Code scannen')),body:MobileScanner(onDetect:(capture){final value=capture.barcodes.firstOrNull?.rawValue;if(value!=null&&value.contains('|')&&context.mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.pop(context,value);}));
 }
 class WifiSync extends StatefulWidget {
- final Database db;final String profile;final bool parentOnly,childOnly; final ValueChanged<String>? onRegistered;
- const WifiSync({super.key,required this.db,required this.profile,this.parentOnly=false,this.childOnly=false,this.onRegistered}):assert(!(parentOnly&&childOnly));
+ final Database db;final String profile;final bool parentOnly,childOnly,switchParent; final ValueChanged<String>? onRegistered;
+ const WifiSync({super.key,required this.db,required this.profile,this.parentOnly=false,this.childOnly=false,this.switchParent=false,this.onRegistered}):assert(!(parentOnly&&childOnly));
  @override State<WifiSync> createState()=>_WifiSyncState();
 }
 class _WifiSyncState extends State<WifiSync>{
  HttpServer? server;String? key;String address='';String status='';bool busy=false;
  final code=TextEditingController();final name=TextEditingController();final seen=<String,String>{};
  @override void initState(){super.initState();unawaited(load());}
- Future<void> load() async {try{final saved=await savedPair(widget.profile,false);if(!mounted)return;if(saved!=null)setState(()=>code.text=saved);if(widget.parentOnly){await start();}else if(widget.profile.isNotEmpty&&saved!=null){await sync();}}catch(e){report("Kopplung konnte nicht geladen werden: $e");}}
+ Future<void> load() async {try{final saved=await savedPair(widget.profile,false);if(!mounted)return;if(widget.switchParent)return;if(saved!=null)setState(()=>code.text=saved);if(widget.parentOnly){await start();}else if(widget.profile.isNotEmpty&&saved!=null){await sync();}}catch(e){report("Kopplung konnte nicht geladen werden: $e");}}
  @override void dispose(){code.dispose();name.dispose();super.dispose();}
  void report(String s){if(mounted)setState(()=>status=s);}
  Future<void> start() async {
@@ -50,7 +50,10 @@ class _WifiSyncState extends State<WifiSync>{
  }
  Future<void> sync() async {
  if(busy)return;setState(()=>busy=true);
- try{final id=await synchronize(widget.db,widget.profile,code.text,name.text,report);if(mounted){code.text=await savedPair(id,false)??code.text;if(mounted)widget.onRegistered?.call(id);}}
+ try{final old=await savedPair(widget.profile,false);
+ final explicit=widget.profile.isNotEmpty&&(widget.switchParent||old==null||old.split('|').last!=code.text.trim().split('|').last);
+ if(explicit){if(!mounted)return;final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Parent verbinden?'),content:const Text('Der Lernstoff des neuen Parents ersetzt den bisherigen. Fortschritt zu nicht vorhandenen Vokabeln geht verloren.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Verbinden'))]));if(yes!=true)return;}
+ final id=await synchronize(widget.db,widget.profile,code.text,explicit?await childName(widget.db,widget.profile):name.text,report,registerExisting:explicit);if(mounted){code.text=await savedPair(id,false)??code.text;if(mounted)widget.onRegistered?.call(id);}}
  catch(e){report('Synchronisierung fehlgeschlagen. Eltern-App öffnen und WLAN prüfen. $e');}finally{if(mounted)setState(()=>busy=false);}
  }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.onRegistered!=null?'Willkommen bei Voc Wizard':'WLAN-Synchronisierung')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[const Text('Beide Geräte müssen im selben privaten WLAN sein. Die Eltern-App geöffnet lassen.'),const SizedBox(height:16),if(widget.parentOnly)...[
@@ -149,6 +152,7 @@ Future<Uri> findServer(Uri saved,String key) async {
  try{final nonce=_randomKey();final req=await c.postUrl(uri.replace(path:'/probe')).timeout(const Duration(milliseconds:700));req.write(await seal(key,nonce,'request'));final res=await req.close().timeout(const Duration(milliseconds:900));if(res.statusCode!=200)return false;return await unseal(key,await utf8.decoder.bind(res).join().timeout(const Duration(milliseconds:900)),'response')==nonce;}catch(_){return false;}finally{c.close(force:true);}
  }
  if(await probe(saved))return saved;
+ final local=saved.replace(host:'127.0.0.1');if(local!=saved&&await probe(local))return local;
  final hosts=<String>{};for(final ip in await privateIps()){final prefix=ip.substring(0,ip.lastIndexOf('.')+1);for(var i=1;i<255;i++){final host='$prefix$i';if(host!=ip)hosts.add(host);}}
  final list=hosts.toList();for(var i=0;i<list.length;i+=32){final batch=list.skip(i).take(32).map((h)=>saved.replace(host:h,port:_port)).toList();final found=await Future.wait(batch.map((u) async => await probe(u)?u:null));for(final u in found){if(u!=null)return u;}}
  throw const SocketException('Elternserver nicht gefunden');
@@ -158,7 +162,7 @@ Future<void> renameChild(Database db,String profile,String name) async {
  await _storage.write(key:'vw120_rename_$profile',value:name);
  await db.update('children',{'name':name},where:'uid=?',whereArgs:[profile]);
 }
-Future<String> synchronize(Database db,String initialProfile,String pairCode,String enteredName,void Function(String) report) async {
+Future<String> synchronize(Database db,String initialProfile,String pairCode,String enteredName,void Function(String) report,{bool registerExisting=false}) async {
  if(syncInProgress)throw StateError('Synchronisierung läuft bereits');syncInProgress=true;
  final client=HttpClient()..connectionTimeout=const Duration(seconds:5);
  try{
@@ -166,9 +170,9 @@ Future<String> synchronize(Database db,String initialProfile,String pairCode,Str
  var uri=Uri.parse('http://${parts[0]}/sync');final ip=InternetAddress.tryParse(uri.host);if(ip==null||ip.type!=InternetAddressType.IPv4||!(uri.host=='127.0.0.1'||uri.host.startsWith('192.168.')||uri.host.startsWith('10.')||RegExp(r'^172\.(1[6-9]|2[0-9]|3[01])\.').hasMatch(uri.host)))throw const FormatException('Nur private WLAN-Adressen erlaubt');
  uri=await findServer(uri,parts[1]);pair='${uri.host}:${uri.port}|${parts[1]}';
  var profile=initialProfile;
- if(profile.isEmpty){
+ if(profile.isEmpty||registerExisting){
  final n=enteredName.trim();if(n.isEmpty||n.length>80)throw const FormatException('Bitte Namen eingeben');
- profile=await _storage.read(key:'vw110_pending')??_randomKey();await _storage.write(key:'vw110_pending',value:profile);
+ if(profile.isEmpty){profile=await _storage.read(key:'vw110_pending')??_randomKey();await _storage.write(key:'vw110_pending',value:profile);}
  final reg=await client.postUrl(uri.replace(path:'/register'));reg.write(await seal(parts[1],{'uid':profile,'name':n},'request'));
  final rr=await reg.close().timeout(const Duration(seconds:30));if(rr.statusCode!=200)throw StateError('Registrierung abgelehnt');
  final result=await unseal(parts[1],await utf8.decoder.bind(rr).join().timeout(const Duration(seconds:30)),'response');if(result is! Map||result['uid']!=profile)throw const FormatException('Registrierung ungültig');
@@ -194,10 +198,26 @@ Future<String> synchronize(Database db,String initialProfile,String pairCode,Str
  if(raw['allowedLanguages'] is List)await saveLanguagePermissions(t,profile,(raw['allowedLanguages'] as List).whereType<String>().where(validLanguageCode));
  });
  await savePair(profile,false,pair);
+ await _storage.delete(key:'vw110_pending');
  if(rename!=null&&await _storage.read(key:'vw120_rename_$profile')==rename)await _storage.delete(key:'vw120_rename_$profile');
  try{final ack=await client.postUrl(uri.replace(path:'/ack'));ack.write(await seal(parts[1],{'profile':profile,'nonce':nonce},'ack'));final ar=await ack.close().timeout(const Duration(seconds:30));final confirmation=await unseal(parts[1],await utf8.decoder.bind(ar).join().timeout(const Duration(seconds:30)),'ack-response');if(ar.statusCode!=200||confirmation is! Map||confirmation['nonce']!=nonce)throw StateError('Bestätigung ungültig');}catch(e){report('Lernstoff importiert; Bestätigung fehlgeschlagen: $e');return profile;}
  final accepted=raw['accepted'];
  if(accepted is List){final keys=accepted.whereType<String>().toSet();await db.transaction((t) async {for(final item in progress){final entry=progressEntry(item);if(keys.contains(entry))await t.insert('sync_confirmed',{'profile':profile,'entry':entry,'snapshot':progressSnapshot(item)},conflictAlgorithm:ConflictAlgorithm.replace);}});}
  await _storage.write(key:'vw110_child_last_${profile}',value:DateTime.now().toIso8601String());report('Synchronisiert: ${data['words']!.length} Vokabeln, ${data['learning_profiles']!.length} Lernprofile.');return profile;
  }finally{client.close(force:true);syncInProgress=false;}
+}
+
+Future<void> disconnectParent(Database db,String profile,{bool reset=false}) async {
+ if(syncInProgress)throw StateError('Bitte Synchronisierung abwarten.');
+ syncInProgress=true;
+ try{
+ await savePair(profile,false,null);
+ await _storage.delete(key:'vw110_child_last_$profile');
+ await _storage.delete(key:'vw110_pending');
+ await db.transaction((t) async {
+ await t.delete('sync_confirmed',where:'profile=?',whereArgs:[profile]);
+ if(reset){await clearLibrary(t);for(final table in ['appearance','child_languages','language_permissions','children','languages']){await t.delete(table);}await createLanguages(t);}
+ });
+ if(reset){await _storage.delete(key:'vw120_rename_$profile');for(final key in (await _storage.readAll()).keys){if(key.startsWith('voc_speech_'))await _storage.delete(key:key);}}
+ }finally{syncInProgress=false;}
 }
