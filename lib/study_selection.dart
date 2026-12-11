@@ -1,16 +1,22 @@
 import 'dart:math';
 import 'learning_profiles.dart';
 
+bool shouldResetMasteredWords(List<Map<String,Object?>> words,{required bool resume}) =>
+    !resume && words.isNotEmpty && words.every((w)=>(w['streak'] as int)>=3);
+
 int pickStudyWord(List<Map<String,Object?>> words,List<int> recent,Map<int,int> retry,int answered,Random random,int now){
  final all=List.generate(words.length,(i)=>i);
+ final gap=min(3,all.length-1);
+ final blocked=recent.reversed.take(gap).toSet();
+ final eligible=all.where((i)=>!blocked.contains(i)).toList();
  final missing=all.where((i)=>(words[i]['streak'] as int)<3).toList();
+ final eligibleMissing=eligible.where((i)=>missing.contains(i)).toList();
+ final eligibleGreen=eligible.where((i)=>!missing.contains(i)).toList();
  final percent=(all.length-missing.length)*100/all.length;
  final chance=percent>=95?1.0:percent>=80 ? 0.95 : percent>=50 ? 0.9 : 0.8;
- final pool=missing.isNotEmpty&&(missing.length<=5||random.nextDouble()<chance)?missing:all.where((i)=>!missing.contains(i)).toList();
- final eligible=pool.isEmpty?all:pool;
- var candidates=eligible.where((i)=>!recent.contains(i)).toList();
- if(candidates.isEmpty)candidates=eligible.where((i)=>recent.isEmpty||i!=recent.last).toList();
- if(candidates.isEmpty)candidates=eligible;
+ final candidates=eligibleMissing.isNotEmpty &&
+     (eligibleGreen.isEmpty || missing.length<=5 || random.nextDouble()<chance)
+     ? eligibleMissing : eligibleGreen;
  final ready=candidates.where((i)=>retry.containsKey(i)&&retry[i]!<=answered).toList()..sort((a,b)=>retry[a]!.compareTo(retry[b]!));
  if(ready.isNotEmpty)return ready.first;
  final weights=candidates.map((i)=>learningWeight(words[i],now)).toList();

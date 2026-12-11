@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart';
+﻿import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:typed_data';
 import 'dart:io';
@@ -385,7 +385,7 @@ class _SetupState extends State<Setup>{
       final words=rows.where((w)=>selection=='all'||weights.containsKey((w['book'],w['unit']))).map((w)=><String,Object?>{...w,'priority':weights[(w['book'],w['unit'])]??1.0}).toList();
       if(!mounted)return;
       if(words.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Keine passenden Vokabeln.')));return;}
-      if(!resume){await widget.db.transaction((t) async {for(final w in words){if((w['streak'] as int)>=3){await t.update('progress',{'streak':2},where:'word=? AND profile=? AND direction=? AND mode=?',whereArgs:[w['id'],widget.profile,direction,mode]);w['streak']=2;}}});}
+      if(shouldResetMasteredWords(words,resume:resume)){await widget.db.transaction((t) async {for(final w in words){if((w['streak'] as int)>=3){await t.update('progress',{'streak':2},where:'word=? AND profile=? AND direction=? AND mode=?',whereArgs:[w['id'],widget.profile,direction,mode]);w['streak']=2;}}});}
       await widget.db.insert('study_settings',{'profile':settingsProfile,'selection':selection,'mode':mode,'direction':direction},conflictAlgorithm:ConflictAlgorithm.replace);
       if(!mounted)return;
       transitioning=true;
@@ -451,13 +451,13 @@ class _StudyState extends State<Study>{
     for(final w in widget.words){c[masteryStatus(w)]++;}
     return c;
   }
-  bool get goalReached => masteryCounts[0]*10>=widget.words.length*9;
+  bool get goalReached => widget.words.isNotEmpty && masteryCounts[0]==widget.words.length;
   Future<void> celebrateGoal() async {
     final stop=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('🎉 Lernziel erreicht!'),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         TweenAnimationBuilder<double>(tween:Tween(begin:0.2,end:1.0),duration:const Duration(milliseconds:800),curve:Curves.elasticOut,builder:(context,v,child)=>Transform.scale(scale:v,child:child),child:const Text('🎊🏆🎊',style:TextStyle(fontSize:42))),
-        const SizedBox(height:12),const Text('Du beherrschst mindestens 90 % deiner Vokabeln sicher. Super gemacht!',textAlign:TextAlign.center),
+        const SizedBox(height:12),const Text('Du beherrschst 100 % deiner ausgewählten Vokabeln sicher. Super gemacht!',textAlign:TextAlign.center),
       ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Weiterlernen')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Für heute fertig'))],
     ));
     if(mounted&&stop==true)finish();
@@ -468,10 +468,10 @@ class _StudyState extends State<Study>{
     const palette=[Color(0xff22a06b),Color(0xffeab308),Color(0xffef6464),Color(0xffa1a1aa)];
     const emoji=['😎','🤔','😵','🆕'];
     const names=['Sicher','Unsicher','Schwierig','Offen'];
-    final message=percent==100?'🏆 Alles gemeistert!':percent>=90?'🎉 Lernziel erreicht!':percent>=75?'🔥 Fast geschafft!':percent>=50?'💪 Auf einem guten Weg!':percent>=25?'🚀 Weiter so!':'🌱 Du legst gerade los!';
+    final message=percent==100?'🏆 Alles gemeistert!':percent>=90?'🔥 Gleich geschafft!':percent>=75?'🔥 Fast geschafft!':percent>=50?'💪 Auf einem guten Weg!':percent>=25?'🚀 Weiter so!':'🌱 Du legst gerade los!';
     return Card(margin:const EdgeInsets.fromLTRB(12,4,12,4),child:Padding(padding:const EdgeInsets.all(10),child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(message,style:const TextStyle(fontWeight:FontWeight.bold)),Text('${c[0]} von $total sicher · Ziel 90 %',style:const TextStyle(fontSize:12))])),SizedBox(width:48,height:48,child:Stack(alignment:Alignment.center,children:[CircularProgressIndicator(value:c[0]/total,color:palette[0],backgroundColor:palette[3].withAlpha(70)),Text('$percent%',style:const TextStyle(fontSize:12,fontWeight:FontWeight.bold))]))]),
-      const SizedBox(height:6),SizedBox(height:12,child:Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(6),child:Row(children:[for(int i=0;i<4;i++)if(c[i]>0)Expanded(flex:c[i],child:Container(color:palette[i]))])),Align(alignment:const Alignment(0.8,0),child:Container(width:2,height:12,color:Theme.of(context).colorScheme.onSurface))])),
+      Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(message,style:const TextStyle(fontWeight:FontWeight.bold)),Text('${c[0]} von $total sicher · Ziel 100 %',style:const TextStyle(fontSize:12))])),SizedBox(width:48,height:48,child:Stack(alignment:Alignment.center,children:[CircularProgressIndicator(value:c[0]/total,color:palette[0],backgroundColor:palette[3].withAlpha(70)),Text('$percent%',style:const TextStyle(fontSize:12,fontWeight:FontWeight.bold))]))]),
+      const SizedBox(height:6),SizedBox(height:12,child:Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(6),child:Row(children:[for(int i=0;i<4;i++)if(c[i]>0)Expanded(flex:c[i],child:Container(color:palette[i]))])),Align(alignment:Alignment.centerRight,child:Container(width:2,height:12,color:Theme.of(context).colorScheme.onSurface))])),
       const SizedBox(height:6),Row(children:[for(int i=0;i<4;i++)Expanded(child:Column(children:[Text('${emoji[i]} ${c[i]}',style:const TextStyle(fontWeight:FontWeight.bold)),FittedBox(fit:BoxFit.scaleDown,child:Text(names[i],style:const TextStyle(fontSize:11)))]))]),
     ])));
   }
