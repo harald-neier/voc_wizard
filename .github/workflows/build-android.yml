@@ -64,6 +64,15 @@ jobs:
             [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64)
           )
 
+      - name: Read APK version
+        id: apk-version
+        shell: pwsh
+        run: |
+          $pubspec = Get-Content pubspec.yaml -Raw -Encoding UTF8
+          $m = [regex]::Match($pubspec, '(?m)^version:[ \t]*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\+[0-9A-Za-z.-]+)?[ \t]*\r?$')
+          if (-not $m.Success) { throw "Invalid or missing version in pubspec.yaml" }
+          "version=$($m.Groups[1].Value)" >> $env:GITHUB_OUTPUT
+
       - name: Build both Android apps
         shell: pwsh
         env:
@@ -78,7 +87,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Voc-Wizard-Parent-Android
-          path: voc_wizard_parent.apk
+          path: voc_wizard_parent_${{ steps.apk-version.outputs.version }}.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -86,6 +95,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Voc-Wizard-Child-Android
-          path: voc_wizard_child.apk
+          path: voc_wizard_child_${{ steps.apk-version.outputs.version }}.apk
           retention-days: 30
           if-no-files-found: error

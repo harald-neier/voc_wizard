@@ -70,9 +70,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
           files=(
-            artifacts/voc_wizard_parent.apk
-            artifacts/voc_wizard_child.apk
+            "artifacts/voc_wizard_parent_${version}.apk"
+            "artifacts/voc_wizard_child_${version}.apk"
             artifacts/voc_wizard_parent_windows.zip
             artifacts/voc_wizard_child_windows.zip
             artifacts/voc_wizard_parent_linux.tar.gz

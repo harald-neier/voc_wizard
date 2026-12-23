@@ -8,6 +8,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($BuildApk) {
+    $pubspec = Get-Content (Join-Path $root "pubspec.yaml") -Raw -Encoding UTF8
+    $versionMatch = [regex]::Match($pubspec, '(?m)^version:[ \t]*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\+[0-9A-Za-z.-]+)?[ \t]*\r?$')
+    if (-not $versionMatch.Success) { throw "Invalid or missing version in pubspec.yaml" }
+    $apkVersion = $versionMatch.Groups[1].Value
+}
 if (($BuildIos -or $BuildIosSimulator) -and -not $IsMacOS) {
     throw "iOS builds require macOS with Xcode."
 }
@@ -182,7 +188,7 @@ foreach ($role in @('parent','child')) {
 
       Copy-Item `
         'build/app/outputs/flutter-apk/app-release.apk' `
-        "$root/$project.apk" -Force
+        "$root/${project}_${apkVersion}.apk" -Force
     }
 
     if ($BuildIos) {
