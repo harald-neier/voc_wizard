@@ -40,5 +40,20 @@ void main(){
  }
  }
  });
+ test('single green among 200 cannot repeat after only three questions',(){
+ final words=[word(3),...List.generate(199,(_)=>word(0))];
+ final recent=<int>[0];
+ final random=Random(42);
+ for(var i=0;i<1000;i++){
+ final next=pickStudyWord(words,recent,{},i,random,0);
+ if(next==0) expect(recent.reversed.take(20),isNot(contains(0)));
+ expect(recent.reversed.take(3),isNot(contains(next)));
+ recent.add(next);
+ }
+ });
+ test('green spacing yields to mandatory spacing when needed',(){
+ final words=[word(3),word(3),word(3),word(0)];
+ expect(pickStudyWord(words,[0,1,2,3],{},4,Random(1),0),0);
+ });
  test('all green permits continued practice',(){expect(pickStudyWord([word(3),word(3)],[0],{},0,Random(1),0),1);});
 }
